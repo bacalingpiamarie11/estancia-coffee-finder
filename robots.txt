@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://bacalingpiamarie11.github.io/estancia-coffee-finder/sitemap.xml
