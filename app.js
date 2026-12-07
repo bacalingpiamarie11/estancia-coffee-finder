@@ -833,32 +833,50 @@
     return '<section class="block"><div class="wrap" style="max-width:720px"><h1 style="font-size:clamp(1.7rem,4vw,2.4rem)">Suggest a coffee shop in Estancia</h1><p class="sub" style="margin:8px 0 22px">Cafe owners and visitors can propose a new coffee shop, or send the missing details for one that is already listed.</p>' +
       '<div class="panel"><form id="sugForm"><div class="two"><label for="sname">Cafe name<input type="text" id="sname" required value="' + esc(prefill) + '"></label><label for="sarea">Barangay or area<input type="text" id="sarea" placeholder="For example, Poblacion"></label></div>' +
       '<label for="saddr">Street address or landmark<input type="text" id="saddr" required></label><div class="two"><label for="shours">Opening hours<input type="text" id="shours" placeholder="For example, 8 AM to 9 PM daily"></label><label for="sphone">Contact number<input type="tel" id="sphone"></label></div>' +
-      '<label for="snotes">Other details (price range, WiFi, quiet space, menu)<textarea id="snotes"></textarea></label><label for="srole">You are<select id="srole"><option>A visitor</option><option>The cafe owner</option><option>A staff member</option></select></label><button class="btn" type="submit">Prepare suggestion</button></form><div id="sugOut"></div></div></div></section>';
+      '<label for="snotes">Other details (price range, WiFi, quiet space, menu)<textarea id="snotes"></textarea></label><label for="srole">You are<select id="srole"><option>A visitor</option><option>The cafe owner</option><option>A staff member</option></select></label><button class="btn" type="submit" style="justify-self:start">Send suggestion</button></form><div id="sugOut"></div></div></div></section>';
   }
+  // Suggestions are emailed through Web3Forms to the address the access key was created with.
+  // Paste the access key between the quotes. While it is empty, suggestions stay on the device.
+  var WEB3FORMS_KEY = "24d0740c-67ea-48e6-9e47-2b9687b31fd4";
   function bindSuggest() {
     var f = document.getElementById("sugForm");
     if (QS.get("cafe")) f.sname.value = QS.get("cafe");
-    f.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var txt = ["Cafe: " + f.sname.value, "Area: " + (f.sarea.value || "n/a"), "Address: " + f.saddr.value, "Hours: " + (f.shours.value || "n/a"), "Contact: " + (f.sphone.value || "n/a"), "Notes: " + (f.snotes.value || "n/a"), "From: " + f.srole.value].join("\n");
-      var list = store("ecf-suggestions") || memory.suggestions; list.push(txt); memory.suggestions = list; store("ecf-suggestions", list);
-      var out = document.getElementById("sugOut");
-      out.innerHTML = '<div class="ok" style="margin-top:18px"><strong>Suggestion saved on this device.</strong><p class="meta" style="margin:4px 0 0">It has not been sent to the site admin. Copy the text below and pass it on to the Estancia Coffee Finder team.</p><pre id="sugTxt"></pre><button class="btn ghost" type="button" id="copyBtn">Copy suggestion</button> <span id="copyMsg" aria-live="polite"></span></div>';
+    var out = document.getElementById("sugOut");
+    function saveLocal(txt) { var list = store("ecf-suggestions") || memory.suggestions; list.push(txt); memory.suggestions = list; store("ecf-suggestions", list); }
+    function showCopy(txt, why) {
+      out.innerHTML = '<div class="ok" style="margin-top:18px"><strong>' + why + '</strong><p class="meta" style="margin:4px 0 0">Copy the text below and pass it on to the Estancia Coffee Finder team.</p><pre id="sugTxt"></pre><button class="btn ghost" type="button" id="copyBtn">Copy suggestion</button> <span id="copyMsg" aria-live="polite"></span></div>';
       document.getElementById("sugTxt").textContent = txt;
       document.getElementById("copyBtn").addEventListener("click", function () {
         var m = document.getElementById("copyMsg");
         function sel() { var r = document.createRange(); r.selectNodeContents(document.getElementById("sugTxt")); var s = getSelection(); s.removeAllRanges(); s.addRange(r); m.textContent = "Press copy on your device to finish."; }
         try { navigator.clipboard.writeText(txt).then(function () { m.textContent = "Copied."; }, sel); } catch (err) { sel(); }
       });
-      prefill = "";
+    }
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var txt = ["Cafe: " + f.sname.value, "Area: " + (f.sarea.value || "n/a"), "Address: " + f.saddr.value, "Hours: " + (f.shours.value || "n/a"), "Contact: " + (f.sphone.value || "n/a"), "Notes: " + (f.snotes.value || "n/a"), "From: " + f.srole.value].join("\n");
+      saveLocal(txt);
+      if (!WEB3FORMS_KEY || WEB3FORMS_KEY === "YOUR_ACCESS_KEY_HERE" || !window.fetch) { showCopy(txt, "Suggestion saved on this device."); prefill = ""; return; }
+      var btn = f.querySelector("button[type=submit]"); var label = btn.textContent; btn.disabled = true; btn.textContent = "Sending...";
+      fetch("https://api.web3forms.com/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ access_key: WEB3FORMS_KEY, subject: "Cafe suggestion: " + f.sname.value, from_name: "Estancia Coffee Finder", name: f.srole.value, message: txt, cafe: f.sname.value, area: f.sarea.value, address: f.saddr.value, hours: f.shours.value, contact: f.sphone.value, notes: f.snotes.value, role: f.srole.value, botcheck: "" })
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.success) throw new Error(j.message || "failed");
+        out.innerHTML = '<div class="ok" style="margin-top:18px"><strong>Thank you. Your suggestion was sent.</strong><p class="meta" style="margin:4px 0 0">The Estancia Coffee Finder team will review it.</p></div>';
+        f.reset(); prefill = "";
+      }).catch(function () {
+        showCopy(txt, "We could not send your suggestion.");
+      }).then(function () { btn.disabled = false; btn.textContent = label; });
     });
   }
 
   function viewAbout() {
-    return '<section class="block"><div class="wrap" style="max-width:760px"><h1 style="font-size:clamp(1.7rem,4vw,2.4rem)">About Estancia Coffee Finder</h1>' +
+    return '<section class="block"><div class="wrap" style="max-width:760px"><h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">About Estancia Coffee Finder</h1>' +
       '<p style="font-size:1.1rem;margin:16px 0">Estancia Coffee Finder is a local directory of coffee shops in Estancia, Iloilo. It helps residents, students, travelers and coffee lovers find a cafe in town, see what each one offers, and support small local businesses.</p>' +
       '<div class="panel" style="margin-bottom:18px"><h2>What you can do here</h2><ul style="margin:0;padding-left:20px;display:grid;gap:6px"><li>See every listed cafe on the map and open its details.</li><li>Browse the directory and filter by kind of cafe.</li><li>Open a cafe profile for its address, hours, contact and reviews.</li><li>Rate a cafe and write a review.</li><li>Suggest a new cafe or send missing details.</li></ul></div>' +
-      '<div class="panel"><h2>About the data</h2><p style="margin:0 0 10px">The directory lists ' + CAFES.length + ' cafes. Addresses, hours, contact numbers, prices and menus are shown as "Not yet listed" until they are confirmed with the cafe, so the site never shows details that may be wrong. Map pins are approximate.</p><p style="margin:0" class="meta">Made for PROF 106 by Pia Marie Bacaling, BSIT 4B.</p></div><p style="margin-top:22px"><a class="btn" href="' + href("map") + '">Open the map</a></p></div></section>';
+      '<p style="margin-top:22px"><a class="btn" href="' + href("map") + '">Open the map</a></p></div></section>';
   }
 
   // ---------- Router ----------
